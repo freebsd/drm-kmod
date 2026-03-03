@@ -36,8 +36,10 @@
 
 #include <dev/vt/vt.h>
 
+#include <linux/aperture.h>
 #include <linux/device.h>
 #include <linux/fb.h>
+#include <linux/pci.h>
 #include <video/cmdline.h>
 
 /*
@@ -189,10 +191,9 @@ linuxkpi_framebuffer_release(struct linux_fb_info *info)
 	free(info, LKPI_FB_MEM);
 }
 
-#ifdef not_yet	/* To be reenabled after moving to linuxkpi video driver */
 int
-remove_conflicting_framebuffers(resource_size_t base,
-    resource_size_t size, const char *name, bool primary)
+aperture_remove_conflicting_devices(resource_size_t base,
+    resource_size_t size, const char *name)
 {
 
 	sx_xlock(&linux_fb_mtx);
@@ -202,7 +203,7 @@ remove_conflicting_framebuffers(resource_size_t base,
 }
 
 int
-remove_conflicting_pci_framebuffers(struct pci_dev *pdev,
+aperture_remove_conflicting_pci_devices(struct pci_dev *pdev,
     const char *name)
 {
 	unsigned long base, size;
@@ -220,7 +221,6 @@ remove_conflicting_pci_framebuffers(struct pci_dev *pdev,
 
 	return (0);
 }
-#endif
 
 static int
 __register_framebuffer(struct linux_fb_info *fb_info)
