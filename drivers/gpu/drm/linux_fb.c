@@ -35,7 +35,6 @@
 #include <sys/sx.h>
 
 #include <dev/vt/vt.h>
-#include "vt_drmfb.h"
 
 #include <linux/device.h>
 #include <linux/fb.h>
@@ -228,6 +227,8 @@ __register_framebuffer(struct linux_fb_info *fb_info)
 	device_t fb_bsddev = fb_info->device->bsddev;
 	int err;
 
+	bus_topo_assert();
+
 	fb_info->fbio.fb_video_dev = device_get_parent(fb_bsddev);
 	fb_info->fbio.fb_name = device_get_nameunit(fb_bsddev);
 
@@ -245,30 +246,23 @@ __register_framebuffer(struct linux_fb_info *fb_info)
 
 	fb_info->fbio.fb_fbd_dev = device_add_child(fb_bsddev, "fbd",
 	    DEVICE_UNIT_ANY);
-
-	if ((err = vt_drmfb_attach(&fb_info->fbio)) != 0) {
-		switch (err) {
-		case EEXIST:
-			device_printf(fb_info->fbio.fb_fbd_dev,
-			    "not attached to vt(4) console; "
-			    "another device has precedence (err=%d)\n",
-			    err);
-			err = 0;
-			break;
-		default:
-			device_printf(fb_info->fbio.fb_fbd_dev,
-			    "failed to attach to vt(4) console (err=%d)\n",
-			    err);
-		}
+	if (fb_info->fbio.fb_fbd_dev == NULL)
+		return (-ENODEV);
+	device_set_ivars(fb_info->fbio.fb_fbd_dev, &fb_info->fbio);
+	if ((err = device_probe_and_attach(fb_info->fbio.fb_fbd_dev)) != 0) {
+		device_printf(fb_info->fbio.fb_fbd_dev,
+		    "failed to attach to vt(4) console (err=%d)\n", err);
 		return (-err);
 	}
+
 	if (fb_info->fbio.fb_bpp == 0) {
 		device_printf(fb_info->fbio.fb_fbd_dev,
 		    "fb_bpp not set, setting to 8\n");
 		fb_info->fbio.fb_bpp = 32;
 	}
 	fb_info_print(fb_info);
-	return 0;
+
+	return (0);
 }
 
 int
@@ -287,12 +281,10 @@ __unregister_framebuffer(struct linux_fb_info *fb_info)
 {
 	device_t fb_bsddev = fb_info->device->bsddev;
 
-	vt_drmfb_detach(&fb_info->fbio);
-
 	if (fb_info->fbio.fb_fbd_dev) {
-		mtx_lock(&Giant);
+		bus_topo_lock();
 		device_delete_child(fb_bsddev, fb_info->fbio.fb_fbd_dev);
-		mtx_unlock(&Giant);
+		bus_topo_unlock();
 		fb_info->fbio.fb_fbd_dev = NULL;
 	}
 

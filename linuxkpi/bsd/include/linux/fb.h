@@ -284,6 +284,7 @@ struct linux_fb_info {
 	struct fb_info fbio;
 	struct task fb_mode_task;
 	void (*fb_set_current)(void);
+	bool fb_disable_drmfb;
 #endif
 } __aligned(sizeof(long));
 #define fb_info	linux_fb_info

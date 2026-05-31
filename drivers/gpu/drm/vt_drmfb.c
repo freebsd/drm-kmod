@@ -33,10 +33,12 @@
 
 #include <sys/param.h>
 #include <sys/systm.h>
+#include <sys/bus.h>
 #include <sys/cdefs.h>
 #include <sys/fbio.h>
 #include <sys/kdb.h>
 #include <sys/kernel.h>
+#include <sys/module.h>
 #include <sys/reboot.h>
 
 #include <dev/vt/vt.h>
@@ -54,7 +56,7 @@
  */
 #undef	fb_info
 
-#include "vt_drmfb.h"
+#include "fb_if.h"
 
 #define	to_linux_fb_info(f)	__containerof(f, struct linux_fb_info, fbio)
 
@@ -335,22 +337,66 @@ vt_drmfb_fini(struct vt_device *vd, void *softc)
 	vd->vd_video_dev = NULL;
 }
 
-int
-vt_drmfb_attach(struct fb_info *fbio)
+static int
+vt_drmfb_probe(device_t dev)
 {
-	int ret;
+	struct fb_info *fbio;
+	struct linux_fb_info *info;
 
-	ret = vt_allocate(&vt_drmfb_driver, fbio);
+	if (getenv_is_true("kern.vt.disable_drmfb"))
+		return (ENXIO);
 
-	return (ret);
+	fbio = FB_GETINFO(device_get_parent(dev));
+	if (fbio == NULL)
+		return (ENXIO);
+
+	info = to_linux_fb_info(fbio);
+	if (info->fb_disable_drmfb)
+		return (ENXIO);
+
+	return (BUS_PROBE_GENERIC);
 }
 
-int
-vt_drmfb_detach(struct fb_info *fbio)
+static int
+vt_drmfb_attach(device_t dev)
 {
-	int ret;
+	struct fb_info *fbio;
 
-	ret = vt_deallocate(&vt_drmfb_driver, fbio);
+	fbio = FB_GETINFO(device_get_parent(dev));
+	if (fbio == NULL)
+		return (ENXIO);
 
-	return (ret);
+	return (vt_allocate(&vt_drmfb_driver, fbio));
 }
+
+static int
+vt_drmfb_detach(device_t dev)
+{
+	struct fb_info *fbio;
+
+	fbio = FB_GETINFO(device_get_parent(dev));
+	if (fbio == NULL)
+		return (ENXIO);
+
+	return (vt_deallocate(&vt_drmfb_driver, fbio));
+}
+
+
+static device_method_t vt_drmfb_methods[] = {
+	/* Device interface */
+	DEVMETHOD(device_probe,		vt_drmfb_probe),
+	DEVMETHOD(device_attach,	vt_drmfb_attach),
+	DEVMETHOD(device_detach,	vt_drmfb_detach),
+	DEVMETHOD(device_shutdown,      bus_generic_shutdown),
+
+	DEVMETHOD_END
+};
+
+driver_t vt_drmfb_bus_driver = {
+	"fbd",
+	vt_drmfb_methods,
+	0
+};
+
+DRIVER_MODULE(vt_drmfb, drmn, vt_drmfb_bus_driver, NULL, NULL);
+MODULE_VERSION(vt_drmfb, 1);
