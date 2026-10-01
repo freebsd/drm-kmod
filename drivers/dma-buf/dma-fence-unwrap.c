@@ -1,10 +1,26 @@
-// SPDX-License-Identifier: GPL-2.0-only
-/*
- * dma-fence-util: misc functions for dma_fence objects
+/*-
+ * Copyright (c) 2026 Beckhoff Automation GmbH & Co. KG
  *
- * Copyright (C) 2022 Advanced Micro Devices, Inc.
- * Authors:
- *	Christian König <christian.koenig@amd.com>
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
  */
 
 #include <linux/dma-fence.h>
@@ -12,45 +28,30 @@
 #include <linux/dma-fence-chain.h>
 #include <linux/dma-fence-unwrap.h>
 #include <linux/slab.h>
-#include <linux/sort.h>
-
-#ifdef __FreeBSD__
 #include <linux/export.h>
-#endif
 
-/* Internal helper to start new array iteration, don't use directly */
+#include <sys/libkern.h>
+
 static struct dma_fence *
 __dma_fence_unwrap_array(struct dma_fence_unwrap *cursor)
 {
+
 	cursor->array = dma_fence_chain_contained(cursor->chain);
 	cursor->index = 0;
 	return dma_fence_array_first(cursor->array);
 }
 
-/**
- * dma_fence_unwrap_first - return the first fence from fence containers
- * @head: the entrypoint into the containers
- * @cursor: current position inside the containers
- *
- * Unwraps potential dma_fence_chain/dma_fence_array containers and return the
- * first fence.
- */
-struct dma_fence *dma_fence_unwrap_first(struct dma_fence *head,
-					 struct dma_fence_unwrap *cursor)
+struct dma_fence *
+dma_fence_unwrap_first(struct dma_fence *head,
+    struct dma_fence_unwrap *cursor)
 {
+
 	cursor->chain = dma_fence_get(head);
 	return __dma_fence_unwrap_array(cursor);
 }
-EXPORT_SYMBOL_GPL(dma_fence_unwrap_first);
 
-/**
- * dma_fence_unwrap_next - return the next fence from a fence containers
- * @cursor: current position inside the containers
- *
- * Continue unwrapping the dma_fence_chain/dma_fence_array containers and return
- * the next fence from them.
- */
-struct dma_fence *dma_fence_unwrap_next(struct dma_fence_unwrap *cursor)
+struct dma_fence *
+dma_fence_unwrap_next(struct dma_fence_unwrap *cursor)
 {
 	struct dma_fence *tmp;
 
@@ -62,115 +63,132 @@ struct dma_fence *dma_fence_unwrap_next(struct dma_fence_unwrap *cursor)
 	cursor->chain = dma_fence_chain_walk(cursor->chain);
 	return __dma_fence_unwrap_array(cursor);
 }
-EXPORT_SYMBOL_GPL(dma_fence_unwrap_next);
 
-
-static int fence_cmp(const void *_a, const void *_b)
+/*
+ * Order by context, and for one context the latest fence first, so that the
+ * first fence seen for a context is the one that decides it.
+ */
+static int
+fence_cmp(const void *_a, const void *_b)
 {
-	struct dma_fence *a = *(struct dma_fence **)_a;
-	struct dma_fence *b = *(struct dma_fence **)_b;
+	const struct dma_fence *a = *(struct dma_fence * const *)_a;
+	const struct dma_fence *b = *(struct dma_fence * const *)_b;
 
-	if (a->context < b->context)
-		return -1;
-	else if (a->context > b->context)
-		return 1;
-
-	if (dma_fence_is_later(b, a))
-		return 1;
-	else if (dma_fence_is_later(a, b))
-		return -1;
-
-	return 0;
+	if (a->context != b->context)
+		return (a->context < b->context ? -1 : 1);
+	if (a->seqno == b->seqno)
+		return (0);
+	return (dma_fence_is_later(__DECONST(struct dma_fence *, b),
+	    __DECONST(struct dma_fence *, a)) ? 1 : -1);
 }
 
-/* Implementation for the dma_fence_merge() marco, don't use directly */
-struct dma_fence *__dma_fence_unwrap_merge(unsigned int num_fences,
-					   struct dma_fence **fences,
-					   struct dma_fence_unwrap *iter)
+struct fence_set {
+	struct dma_fence **v;
+	unsigned int n;
+	unsigned int cap;
+};
+
+static void
+fence_set_release(struct fence_set *set)
 {
-	struct dma_fence_array *result;
-	struct dma_fence *tmp, **array;
-	ktime_t timestamp;
-	int i, j, count;
+	unsigned int i;
 
-	count = 0;
-	timestamp = ns_to_ktime(0);
-	for (i = 0; i < num_fences; ++i) {
-		dma_fence_unwrap_for_each(tmp, &iter[i], fences[i]) {
-			if (!dma_fence_is_signaled(tmp)) {
-				++count;
-			} else {
-				ktime_t t = dma_fence_timestamp(tmp);
+	for (i = 0; i < set->n; i++)
+		dma_fence_put(set->v[i]);
+	kfree(set->v);
+	set->v = NULL;
+	set->n = set->cap = 0;
+}
 
-				if (ktime_after(t, timestamp))
-					timestamp = t;
-			}
-		}
+/* Take a reference on f and keep it. */
+static int
+fence_set_add(struct fence_set *set, struct dma_fence *f)
+{
+	struct dma_fence **nv;
+	unsigned int ncap;
+
+	if (set->n == set->cap) {
+		ncap = set->cap == 0 ? 8 : set->cap * 2;
+		nv = kmalloc_array(ncap, sizeof(*nv), GFP_KERNEL);
+		if (nv == NULL)
+			return (-ENOMEM);
+		if (set->n > 0)
+			memcpy(nv, set->v, set->n * sizeof(*nv));
+		kfree(set->v);
+		set->v = nv;
+		set->cap = ncap;
 	}
+	set->v[set->n++] = dma_fence_get(f);
+	return (0);
+}
 
-	/*
-	 * If we couldn't find a pending fence just return a private signaled
-	 * fence with the timestamp of the last signaled one.
-	 */
-	if (count == 0)
-		return dma_fence_allocate_private_stub(timestamp);
+/* Keep the first fence of each context (the latest one, after the sort). */
+static void
+fence_set_one_per_context(struct fence_set *set)
+{
+	unsigned int i, out;
 
-	array = kmalloc_array(count, sizeof(*array), GFP_KERNEL);
-	if (!array)
-		return NULL;
-
-	count = 0;
-	for (i = 0; i < num_fences; ++i) {
-		dma_fence_unwrap_for_each(tmp, &iter[i], fences[i]) {
-			if (!dma_fence_is_signaled(tmp)) {
-				array[count++] = dma_fence_get(tmp);
-			} else {
-				ktime_t t = dma_fence_timestamp(tmp);
-
-				if (ktime_after(t, timestamp))
-					timestamp = t;
-			}
-		}
-	}
-
-	if (count == 0 || count == 1)
-		goto return_fastpath;
-
-	sort(array, count, sizeof(*array), fence_cmp, NULL);
-
-	/*
-	 * Only keep the most recent fence for each context.
-	 */
-	j = 0;
-	for (i = 1; i < count; i++) {
-		if (array[i]->context == array[j]->context)
-			dma_fence_put(array[i]);
+	if (set->n < 2)
+		return;
+	qsort(set->v, set->n, sizeof(*set->v), fence_cmp);
+	for (out = 1, i = 1; i < set->n; i++) {
+		if (set->v[i]->context == set->v[out - 1]->context)
+			dma_fence_put(set->v[i]);
 		else
-			array[++j] = array[i];
+			set->v[out++] = set->v[i];
 	}
-	count = ++j;
-
-	if (count > 1) {
-		result = dma_fence_array_create(count, array,
-						dma_fence_context_alloc(1),
-						1, false);
-		if (!result) {
-			for (i = 0; i < count; i++)
-				dma_fence_put(array[i]);
-			tmp = NULL;
-			goto return_tmp;
-		}
-		return &result->base;
-	}
-
-return_fastpath:
-	if (count == 0)
-		tmp = dma_fence_allocate_private_stub(timestamp);
-	else
-		tmp = array[0];
-
-return_tmp:
-	kfree(array);
-	return tmp;
+	set->n = out;
 }
-EXPORT_SYMBOL_GPL(__dma_fence_unwrap_merge);
+
+struct dma_fence *
+__dma_fence_unwrap_merge(unsigned int num_fences, struct dma_fence **fences,
+    struct dma_fence_unwrap *iter)
+{
+	struct fence_set set = { NULL, 0, 0 };
+	struct dma_fence_array *array;
+	struct dma_fence *f, *res;
+	ktime_t newest, t;
+	unsigned int i;
+	int err = 0;
+
+	/*
+	 * One pass only: a fence can signal while we look, and a second
+	 * pass could then disagree with the first about how many there are.
+	 */
+	newest = ns_to_ktime(0);
+	for (i = 0; i < num_fences; i++) {
+		dma_fence_unwrap_for_each(f, &iter[i], fences[i]) {
+			if (dma_fence_is_signaled(f)) {
+				t = dma_fence_timestamp(f);
+				if (ktime_after(t, newest))
+					newest = t;
+			} else if (err == 0) {
+				err = fence_set_add(&set, f);
+			}
+		}
+	}
+	/* The walks are finished (they drop their references at the end). */
+	if (err != 0) {
+		fence_set_release(&set);
+		return (NULL);
+	}
+
+	fence_set_one_per_context(&set);
+
+	if (set.n == 0)
+		return (dma_fence_allocate_private_stub(newest));
+	if (set.n == 1) {
+		res = set.v[0];
+		kfree(set.v);
+		return (res);
+	}
+
+	/* The array takes over the references and the vector. */
+	array = dma_fence_array_create(set.n, set.v,
+	    dma_fence_context_alloc(1), 1, false);
+	if (array == NULL) {
+		fence_set_release(&set);
+		return (NULL);
+	}
+	return (&array->base);
+}
