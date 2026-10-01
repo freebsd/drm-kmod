@@ -37,7 +37,6 @@ CLEANFILES+= ${KMOD}.ko.full ${KMOD}.ko.debug
 .include "../linuxkpi_version.mk"
 .include "../compiler_flags.mk"
 
-CFLAGS+= -I${.CURDIR:H}/linuxkpi/gplv2/include
 CFLAGS+= -I${SYSDIR}/compat/linuxkpi/common/include
 
 CFLAGS+= -I${.CURDIR:H}/include
