@@ -128,7 +128,8 @@ SRCS+=	drm_dp_aux_dev.c
 SRCS+=	drm_exec.c
 .endif
 
-SRCS+=	device_if.h \
+SRCS+=	${LINUXKPI_GENSRCS} \
+	device_if.h \
 	vnode_if.h \
 	bus_if.h \
 	pci_if.h \
