@@ -8,9 +8,9 @@
 
 #include <sys/param.h>
 #include <sys/bus.h>
+#include <sys/malloc.h>
 
-#include <linux/mod_devicetable.h>
-#include <linux/fb.h>
+#include <linux/types.h>
 
 #define DRM_DEV_MODE	(S_IRUSR|S_IWUSR|S_IRGRP|S_IWGRP)
 #define DRM_DEV_UID	UID_ROOT

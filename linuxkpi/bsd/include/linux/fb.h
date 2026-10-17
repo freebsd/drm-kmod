@@ -28,9 +28,9 @@
 #define	_BSD_LKPI_UAPI_LINUX_FB_H_
 
 #include <sys/fbio.h>
+#include <sys/taskqueue.h>
 
 #include <linux/types.h>
-#include <linux/fs.h>
 
 #define	FB_ROTATE_UR	0
 #define	FB_ROTATE_CW	1
