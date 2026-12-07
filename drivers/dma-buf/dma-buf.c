@@ -163,7 +163,6 @@ dma_buf_mmap_fileops(struct file *fp, vm_map_t map, vm_offset_t *addr,
 	     int flags, vm_ooffset_t foff, struct thread *td)
 {
 	struct dma_buf *db;
-	struct vm_area_struct vma;
 
 	if (!fp_is_db(fp))
 		return (EINVAL);
@@ -172,12 +171,16 @@ dma_buf_mmap_fileops(struct file *fp, vm_map_t map, vm_offset_t *addr,
 	if (foff + size > db->size)
 		return (EINVAL);
 
-	vma.vm_start = *addr;
-	vma.vm_end = *addr + size;
-	vma.vm_pgoff = foff;
-	/* XXX do we need to fill in / propagate other flags? */
-	
-	return (-db->ops->mmap(db, &vma));
+	/*
+	 * Mapping the buffer needs the VM object that LinuxKPI builds from
+	 * what the exporter's mmap op sets up in a vm_area_struct, and it does
+	 * that for a struct linux_file only.  Calling the op here with a
+	 * made up vm_area_struct crashes some exporters (i915) and maps
+	 * nothing for the others (amdgpu), so refuse until the dma-buf file
+	 * goes through LinuxKPI.  This is what Linux answers for a buffer
+	 * that cannot be mapped.
+	 */
+	return (ENODEV);
 }
 
 static int
