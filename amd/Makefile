@@ -15,7 +15,14 @@ _amdgpu=	amdgpu
 # _amdkfd=	amdkfd
 .endif
 
+# The camera driver needs video(4) (FreeBSD 16).
+.if ${MACHINE_CPUARCH} == "amd64" && \
+    exists(${SYSDIR:U/usr/src/sys}/dev/video/video_if.m)
+_amdisp=	amdisp
+.endif
+
 SUBDIR=	${_amdgpu} \
-	${_amdkfd}
+	${_amdkfd} \
+	${_amdisp}
 
 .include <bsd.subdir.mk>
