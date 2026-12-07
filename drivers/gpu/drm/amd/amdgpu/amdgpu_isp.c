@@ -44,6 +44,9 @@ static int isp_hw_init(struct amdgpu_ip_block *ip_block)
 	struct amdgpu_device *adev = ip_block->adev;
 	struct amdgpu_isp *isp = &adev->isp;
 
+#ifdef __FreeBSD__
+	amdgpu_isp_freebsd_attach(adev);
+#endif
 	if (isp->funcs->hw_init != NULL)
 		return isp->funcs->hw_init(isp);
 
@@ -60,6 +63,9 @@ static int isp_hw_fini(struct amdgpu_ip_block *ip_block)
 {
 	struct amdgpu_isp *isp = &ip_block->adev->isp;
 
+#ifdef __FreeBSD__
+	amdgpu_isp_freebsd_detach(ip_block->adev);
+#endif
 	if (isp->funcs->hw_fini != NULL)
 		return isp->funcs->hw_fini(isp);
 
