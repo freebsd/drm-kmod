@@ -321,8 +321,19 @@ struct linux_fb_info {
 	static void							\
 	_pfx ## _imageblit(struct linux_fb_info *fi, const struct fb_image *img) \
 	{								\
+		uint32_t w, h;						\
+									\
 		cfb_imageblit(fi, img);					\
-		_area(fi, img->dx, img->dy, img->width, img->height);	\
+		/* Damage what cfb_imageblit() drew. */			\
+		if (img->dx >= fi->var.xres || img->dy >= fi->var.yres)	\
+			return;						\
+		w = img->width;						\
+		if (w > fi->var.xres - img->dx)				\
+			w = fi->var.xres - img->dx;			\
+		h = img->height;					\
+		if (h > fi->var.yres - img->dy)				\
+			h = fi->var.yres - img->dy;			\
+		_area(fi, img->dx, img->dy, w, h);			\
 	}
 
 #define FB_GEN_DEFAULT_DEFERRED_SYSMEM_OPS(...) \
