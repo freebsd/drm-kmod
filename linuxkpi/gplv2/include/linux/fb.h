@@ -244,7 +244,10 @@ extern int fb_deferred_io_mmap(struct linux_fb_info *info, struct vm_area_struct
 						 const struct fb_image *image) \
 	{ \
 		__mode ## _imageblit(info, image); \
-		__damage_area(info, image->dx, image->dy, image->width, image->height); \
+		/* FreeBSD: vt_width is the width actually drawn. */ \
+		__damage_area(info, image->dx, image->dy, \
+		    image->vt_width != 0 ? image->vt_width : image->width, \
+		    image->height); \
 	}
 
 #define FB_GEN_DEFAULT_DEFERRED_IOMEM_OPS(__prefix, __damage_range, __damage_area) \
