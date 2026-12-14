@@ -40,15 +40,37 @@ int drm_gem_fb_init_with_funcs(struct drm_device *dev,
 	const struct drm_format_info *info;
 	struct drm_gem_object **objs;
 	int ret, i;
+	uint64_t width, height, min_pitch, min_size;
 
 	info = drm_get_format_info(dev, mode_cmd);
+	if (info == NULL || info->num_planes == 0 ||
+	    info->num_planes > DRM_FORMAT_MAX_PLANES ||
+	    mode_cmd->width == 0 || mode_cmd->height == 0)
+		return -EINVAL;
 	objs = kcalloc(info->num_planes, sizeof(*objs), GFP_KERNEL);
+	if (objs == NULL)
+		return -ENOMEM;
 
 	for (i = 0; i < info->num_planes; ++i) {
+		/* Use 64-bit sizes: untrusted pitches/offsets may exceed 4 GiB. */
+		width = DIV_ROUND_UP((uint64_t)mode_cmd->width, i ? info->hsub : 1);
+		height = DIV_ROUND_UP((uint64_t)mode_cmd->height, i ? info->vsub : 1);
+		min_pitch = drm_format_info_min_pitch(info, i, width);
+		if (min_pitch == 0 || min_pitch > mode_cmd->pitches[i]) {
+			ret = -EINVAL;
+			goto err;
+		}
+		min_size = (height - 1) * (uint64_t)mode_cmd->pitches[i] +
+		    min_pitch + mode_cmd->offsets[i];
 		objs[i] = drm_gem_object_lookup(file, mode_cmd->handles[i]);
 
 		if (objs[i] == NULL) {
 			ret = -ENOENT;
+			goto err;
+		}
+		if (min_size > objs[i]->size) {
+			drm_gem_object_put(objs[i]);
+			ret = -EINVAL;
 			goto err;
 		}
 	}

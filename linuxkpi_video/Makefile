@@ -25,7 +25,12 @@ SRCS+=	bus_if.h \
 	pci_if.h \
 	vnode_if.h \
 
+# LinuxKPI headers require the generated options and common configuration.
+SRCS+=	opt_linuxkpi.h
+
 .include <bsd.kmod.mk>
+
+CFLAGS+= -include ${SYSDIR}/compat/linuxkpi/common/include/linux/kconfig.h
 
 # These Makefiles are included after <bsd.kmod.mk> because they expand
 # variables defined by it.

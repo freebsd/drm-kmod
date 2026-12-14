@@ -3,7 +3,7 @@
 SYSDIR?=/usr/src/sys
 .include "${SYSDIR}/conf/kern.opts.mk"
 
-_VALID_KMODS=	dmabuf ttm drm dummygfx i915 amd radeon linuxkpi_video
+_VALID_KMODS=	dmabuf ttm drm dummygfx i915 amd radeon virtio efifb linuxkpi_video
 
 SUPPORTED_ARCH=	amd64 \
 		i386 \
@@ -21,7 +21,8 @@ DEFAULT_KMODS=	dmabuf		\
 		ttm		\
 		drm		\
 		amd		\
-		radeon
+		radeon		\
+		virtio
 
 .if ${MACHINE_ARCH} == "amd64" || ${MACHINE_ARCH} == "i386"
 DEFAULT_KMODS+=	i915
@@ -43,6 +44,11 @@ afterinstall: .PHONY
 		${ECHO} ${KLDXREF_CMD} ${DESTDIR}${KMODDIR}; \
 		${KLDXREF_CMD} ${DESTDIR}${KMODDIR}; \
 	fi
+.endif
+
+# Firmware scanout is an explicitly selected fallback, never auto-enabled.
+.if defined(WITH_EFIFB_DRM)
+DEFAULT_KMODS+= efifb
 .endif
 
 KMODS?=	${DEFAULT_KMODS}

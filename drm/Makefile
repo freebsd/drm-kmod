@@ -40,9 +40,12 @@ SRCS=	drm_atomic.c \
 	drm_flip_work.c \
 	drm_fourcc.c \
 	drm_framebuffer.c \
+	drm_format_helper.c \
 	drm_gem.c \
 	drm_gem_atomic_helper.c \
 	drm_gem_framebuffer_helper.c \
+	drm_gem_framebuffer_scanout.c \
+	drm_gem_shmem_helper.c \
 	drm_gpuvm.c \
 	drm_hdmi_state_helper.c \
 	drm_ioctl.c \
@@ -65,6 +68,7 @@ SRCS=	drm_atomic.c \
 	drm_probe_helper.c \
 	drm_property.c \
 	drm_rect.c \
+	drm_simple_kms_helper.c \
 	drm_self_refresh_helper.c \
 	drm_suballoc.c \
 	drm_syncobj.c \
@@ -81,6 +85,7 @@ SRCS+=	drm_writeback.c
 
 .if !empty(KCONFIG:MDRM_FBDEV_EMULATION)
 SRCS+=	drm_fb_helper.c \
+	drm_fbdev_shmem.c \
 	drm_fbdev_ttm.c
 .endif
 
@@ -161,7 +166,12 @@ SRCS+=	device_if.h \
 
 CLEANFILES+= ${KMOD}.ko.full ${KMOD}.ko.debug
 
+# LinuxKPI headers require the generated options and common configuration.
+SRCS+=	opt_linuxkpi.h
+
 .include <bsd.kmod.mk>
+
+CFLAGS+= -include ${SYSDIR}/compat/linuxkpi/common/include/linux/kconfig.h
 
 # These Makefiles are included after <bsd.kmod.mk> because they expand
 # variables defined by it.
