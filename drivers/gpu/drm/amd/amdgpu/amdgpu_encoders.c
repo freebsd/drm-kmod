@@ -29,7 +29,6 @@
 #include "amdgpu_connectors.h"
 #include "amdgpu_display.h"
 #include "atom.h"
-#include "atombios_encoders.h"
 
 void
 amdgpu_link_encoder_connector(struct drm_device *dev)
@@ -49,8 +48,14 @@ amdgpu_link_encoder_connector(struct drm_device *dev)
 			amdgpu_encoder = to_amdgpu_encoder(encoder);
 			if (amdgpu_encoder->devices & amdgpu_connector->devices) {
 				drm_connector_attach_encoder(connector, encoder);
-				if (amdgpu_encoder->devices & (ATOM_DEVICE_LCD_SUPPORT)) {
-					amdgpu_atombios_encoder_init_backlight(amdgpu_encoder, connector);
+				if (amdgpu_encoder->devices & ATOM_DEVICE_LCD_SUPPORT) {
+					/*
+					 * The backlight device needs connector->kdev, which is
+					 * created by drm_dev_register(). Keep the encoder pointer
+					 * available during IP initialization, but defer the
+					 * backlight registration to the connector's late_register
+					 * callback.
+					 */
 					adev->mode_info.bl_encoder = amdgpu_encoder;
 				}
 			}

@@ -40,6 +40,8 @@
 
 #include <linux/pm_runtime.h>
 
+static int amdgpu_connector_late_register(struct drm_connector *connector);
+
 void amdgpu_connector_hotplug(struct drm_connector *connector)
 {
 	struct drm_device *dev = connector->dev;
@@ -327,6 +329,25 @@ amdgpu_connector_best_single_encoder(struct drm_connector *connector)
 	/* pick the first one */
 	drm_connector_for_each_possible_encoder(connector, encoder)
 		return encoder;
+
+	return NULL;
+}
+
+static struct amdgpu_encoder *
+amdgpu_connector_get_lcd_encoder(struct drm_connector *connector)
+{
+	struct drm_encoder *encoder;
+	struct amdgpu_encoder *amdgpu_encoder;
+
+	if (connector->connector_type != DRM_MODE_CONNECTOR_eDP &&
+	    connector->connector_type != DRM_MODE_CONNECTOR_LVDS)
+		return NULL;
+
+	drm_connector_for_each_possible_encoder(connector, encoder) {
+		amdgpu_encoder = to_amdgpu_encoder(encoder);
+		if (amdgpu_encoder->devices & ATOM_DEVICE_LCD_SUPPORT)
+			return amdgpu_encoder;
+	}
 
 	return NULL;
 }
@@ -748,6 +769,11 @@ amdgpu_connector_lvds_detect(struct drm_connector *connector, bool force)
 static void amdgpu_connector_unregister(struct drm_connector *connector)
 {
 	struct amdgpu_connector *amdgpu_connector = to_amdgpu_connector(connector);
+	struct amdgpu_encoder *amdgpu_encoder;
+
+	amdgpu_encoder = amdgpu_connector_get_lcd_encoder(connector);
+	if (amdgpu_encoder)
+		amdgpu_atombios_encoder_fini_backlight(amdgpu_encoder);
 
 	if (amdgpu_connector->ddc_bus && amdgpu_connector->ddc_bus->has_aux) {
 		drm_dp_aux_unregister(&amdgpu_connector->ddc_bus->aux);
@@ -825,6 +851,7 @@ static const struct drm_connector_funcs amdgpu_connector_lvds_funcs = {
 	.early_unregister = amdgpu_connector_unregister,
 	.destroy = amdgpu_connector_destroy,
 	.set_property = amdgpu_connector_set_lcd_property,
+	.late_register = amdgpu_connector_late_register,
 };
 
 static int amdgpu_connector_vga_get_modes(struct drm_connector *connector)
@@ -1520,14 +1547,22 @@ static int
 amdgpu_connector_late_register(struct drm_connector *connector)
 {
 	struct amdgpu_connector *amdgpu_connector = to_amdgpu_connector(connector);
+	struct amdgpu_encoder *amdgpu_encoder;
 	int r = 0;
 
-	if (amdgpu_connector->ddc_bus->has_aux) {
+	if (amdgpu_connector->ddc_bus && amdgpu_connector->ddc_bus->has_aux) {
 		amdgpu_connector->ddc_bus->aux.dev = amdgpu_connector->base.kdev;
 		r = drm_dp_aux_register(&amdgpu_connector->ddc_bus->aux);
+		if (r)
+			return r;
 	}
 
-	return r;
+	/* connector->kdev is available only after drm_dev_register(). */
+	amdgpu_encoder = amdgpu_connector_get_lcd_encoder(connector);
+	if (amdgpu_encoder)
+		amdgpu_atombios_encoder_init_backlight(amdgpu_encoder, connector);
+
+	return 0;
 }
 
 static const struct drm_connector_helper_funcs amdgpu_connector_dp_helper_funcs = {
