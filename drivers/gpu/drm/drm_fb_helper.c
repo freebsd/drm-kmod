@@ -523,6 +523,11 @@ struct fb_info *drm_fb_helper_alloc_info(struct drm_fb_helper *fb_helper)
 	if (!info)
 		return ERR_PTR(-ENOMEM);
 
+#ifdef __FreeBSD__
+	info->aper_base = fb_helper->dev->fb_aper_base;
+	info->aper_size = fb_helper->dev->fb_aper_size;
+#endif
+
 	if (!drm_leak_fbdev_smem)
 		info->flags |= FBINFO_HIDE_SMEM_START;
 

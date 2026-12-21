@@ -37,8 +37,12 @@
 #include <dev/vt/vt.h>
 #include "vt_drmfb.h"
 
+#include <vm/vm.h>
+#include <vm/vm_phys.h>
+
 #include <linux/device.h>
 #include <linux/fb.h>
+#include <linux/pci.h>
 #include <video/cmdline.h>
 
 /*
@@ -65,7 +69,7 @@ static int __unregister_framebuffer(struct linux_fb_info *fb_info);
  */
 int linuxkpi_skip_ddb = 0;
 
-void
+static void
 vt_freeze_main_vd(unsigned long base, unsigned long size)
 {
 	struct fb_info *fb;
@@ -85,7 +89,7 @@ vt_freeze_main_vd(unsigned long base, unsigned long size)
 	}
 }
 
-void
+static void
 vt_unfreeze_main_vd(void)
 {
 	struct fb_info *fb;
@@ -222,11 +226,106 @@ remove_conflicting_pci_framebuffers(struct pci_dev *pdev, const char *name)
 }
 #endif
 
+static void
+fb_get_aperture(struct linux_fb_info *fb_info)
+{
+	struct pci_dev *pdev = to_pci_dev(fb_info->device);
+	unsigned long base = 0, size = 0, new_size, smem_start;
+	struct pci_map *pm;
+	int bar = -1;
+
+	/* 1. Check explicit aperture first (carved-out APU / non-BAR ranges) */
+	if (fb_info->aper_base != 0 && fb_info->aper_size != 0) {
+		base = fb_info->aper_base;
+		size = fb_info->aper_size;
+
+		device_printf(pdev->dev.bsddev,
+		    "Using carved-out APU / non-BAR range\n");
+		goto found;
+	}
+
+	/* 2. Try to find the PCI BAR that contains smem_start */
+	smem_start = fb_info->fix.smem_start;
+	if (smem_start != 0) {
+		for (bar = 0; bar < PCI_STD_NUM_BARS; bar++) {
+			if (!(pci_resource_flags(pdev, bar) & IORESOURCE_MEM))
+				continue;
+			base = pci_resource_start(pdev, bar);
+			size = pci_resource_len(pdev, bar);
+			if (smem_start >= base && smem_start < base + size) {
+				device_printf(pdev->dev.bsddev,
+				    "Using physical BAR range\n");
+				goto found;
+			}
+		}
+
+		/* Non-BAR physical range explicitly set in fix.smem_start */
+		if (fb_info->fix.smem_len != 0) {
+			base = smem_start;
+			size = fb_info->fix.smem_len;
+			bar = -1;
+
+			device_printf(pdev->dev.bsddev,
+				"Using non-BAR physical range\n");
+			goto found;
+		}
+	}
+
+	/* 3. Fallback: search for largest prefetchable memory BAR */
+	base = 0;
+	size = 0;
+	for (bar = 0; bar < PCI_STD_NUM_BARS; bar++) {
+		if (!(pci_resource_flags(pdev, bar) & IORESOURCE_MEM))
+			continue;
+		pm = pci_find_bar(pdev->dev.bsddev, PCIR_BAR(bar));
+		if (pm != NULL && (pm->pm_value & PCIM_BAR_MEM_PREFETCH)) {
+			new_size = pci_resource_len(pdev, bar);
+			if (new_size > size) {
+				base = pci_resource_start(pdev, bar);
+				size = new_size;
+			}
+		}
+	}
+
+	if (size == 0) {
+		device_printf(pdev->dev.bsddev,
+		    "Graphical aperture PCI BAR not found\n");
+		return;
+	} else {
+		device_printf(pdev->dev.bsddev,
+			"Using largest prefetchable memory BAR range\n");
+	}
+
+found:
+	MPASS(base != 0);
+	MPASS(size != 0);
+
+	device_printf(pdev->dev.bsddev, "Graphical aperture: "
+	    "PCI_BAR=%i base=0x%lx size=0x%lx\n", bar, base, size);
+
+	fb_info->aper_base = base;
+	fb_info->aper_size = size;
+}
+
 static int
 __register_framebuffer(struct linux_fb_info *fb_info)
 {
 	device_t fb_bsddev = fb_info->device->bsddev;
 	int err;
+
+	if (dev_is_pci(fb_info->device)) {
+		fb_get_aperture(fb_info);
+		vt_freeze_main_vd(fb_info->aper_base, fb_info->aper_size);
+		err = vm_phys_fictitious_reg_range(fb_info->aper_base,
+		    fb_info->aper_base + fb_info->aper_size,
+#ifdef VM_MEMATTR_WRITE_COMBINING
+		    VM_MEMATTR_WRITE_COMBINING
+#else
+		    VM_MEMATTR_UNCACHEABLE
+#endif
+		);
+		MPASS(err == 0);
+	}
 
 	fb_info->fbio.fb_video_dev = device_get_parent(fb_bsddev);
 	fb_info->fbio.fb_name = device_get_nameunit(fb_bsddev);
@@ -295,6 +394,12 @@ __unregister_framebuffer(struct linux_fb_info *fb_info)
 		device_delete_child(fb_bsddev, fb_info->fbio.fb_fbd_dev);
 		mtx_unlock(&Giant);
 		fb_info->fbio.fb_fbd_dev = NULL;
+	}
+
+	if (dev_is_pci(fb_info->device)) {
+		vm_phys_fictitious_unreg_range(fb_info->aper_base,
+		    fb_info->aper_base + fb_info->aper_size);
+		vt_unfreeze_main_vd();
 	}
 
 	if (fb_info->fbops->fb_destroy)

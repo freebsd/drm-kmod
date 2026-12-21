@@ -70,9 +70,6 @@ struct vm_area_struct;
 
 #ifdef __FreeBSD__
 extern int linuxkpi_skip_ddb;
-
-void vt_freeze_main_vd(unsigned long base, unsigned long size);
-void vt_unfreeze_main_vd(void);
 #endif
 
 struct fb_fix_screeninfo {
@@ -284,6 +281,8 @@ struct linux_fb_info {
 	struct fb_info fbio;
 	struct task fb_mode_task;
 	void (*fb_set_current)(void);
+	resource_size_t aper_base;
+	resource_size_t aper_size;
 #endif
 } __aligned(sizeof(long));
 #define fb_info	linux_fb_info

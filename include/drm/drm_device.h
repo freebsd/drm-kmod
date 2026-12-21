@@ -309,7 +309,8 @@ struct drm_device {
 	struct drm_sysctl_info *sysctl;
 	char busid_str[128];
 	int modesetting;
-	bool fictitious_range_registered;
+	resource_size_t fb_aper_base;
+	resource_size_t fb_aper_size;
 #endif
 	/**
 	 * @fb_helper:
