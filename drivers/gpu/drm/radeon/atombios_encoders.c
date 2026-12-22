@@ -228,8 +228,13 @@ void radeon_atom_backlight_init(struct radeon_encoder *radeon_encoder,
 	props.type = BACKLIGHT_RAW;
 	snprintf(bl_name, sizeof(bl_name),
 		 "radeon_bl%d", dev->primary->index);
+#ifdef __linux__
 	bd = backlight_device_register(bl_name, drm_connector->kdev,
 				       pdata, &radeon_atom_backlight_ops, &props);
+#elif defined(__FreeBSD__)
+	bd = backlight_device_register(bl_name, drm_connector->dev->dev,
+				       pdata, &radeon_atom_backlight_ops, &props);
+#endif
 	if (IS_ERR(bd)) {
 		DRM_ERROR("Backlight registration failed\n");
 		goto error;
