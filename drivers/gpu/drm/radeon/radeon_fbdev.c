@@ -274,6 +274,13 @@ int radeon_fbdev_driver_fbdev_probe(struct drm_fb_helper *fb_helper,
 
 #ifdef __FreeBSD__
 	/*
+	 * Use vt_fb intead of vt_drmfb by default as latter may produce
+	 * glitches sometimes. See PR/285088.
+	 */
+	info->fb_disable_drmfb = true;
+	if (getenv_is_true("kern.vt.radeon_use_drmfb"))
+		info->fb_disable_drmfb = false;
+	/*
 	 * We can register the fictitious memory range based on the
 	 * info->apertures->ranges[0] values.
 	 *
