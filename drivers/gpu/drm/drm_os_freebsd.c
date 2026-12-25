@@ -7,6 +7,7 @@
 #include <linux/cdev.h>
 #undef cdev
 #include <linux/fb.h>	/* linuxkpi_skip_ddb */
+#include <linux/pci.h>
 
 #include <drm/drm_device.h>
 #include <drm/drm_file.h>
@@ -97,6 +98,57 @@ unregister_fictitious_range(struct drm_device *ddev, vm_paddr_t base, size_t siz
 	if (ddev->fictitious_range_registered) {
 		vm_phys_fictitious_unreg_range(base, base + size);
 		vt_unfreeze_main_vd();
+	}
+}
+
+void
+set_fake_pages(struct drm_device *ddev, unsigned long smem_start, bool enable)
+{
+	struct pci_dev *pdev = to_pci_dev(ddev->dev);
+	unsigned long base, size, new_size;
+	struct pci_map *pm;
+	int bar, ret __unused;
+
+	/* Start with trying to find PCI BAR frame buffer belongs to */
+	for (bar = 0; bar < PCI_STD_NUM_BARS; bar++) {
+		if (!(pci_resource_flags(pdev, bar) & IORESOURCE_MEM))
+			continue;
+		base = pci_resource_start(pdev, bar);
+		size = pci_resource_len(pdev, bar);
+		if (smem_start >= base && smem_start < base + size)
+			goto found;
+	}
+
+	/* Then search for largest prefetchable memory BAR */
+	size = 0;
+	for (bar = 0; bar < PCI_STD_NUM_BARS; bar++) {
+		if (!(pci_resource_flags(pdev, bar) & IORESOURCE_MEM))
+			continue;
+		/* TODO: Implement IORESOURCE_PREFETCH flag in LinuxKPI */
+		pm = pci_find_bar(pdev->dev.bsddev, PCIR_BAR(bar));
+		if (pm->pm_value & PCIM_BAR_MEM_PREFETCH) {
+			new_size = pci_resource_len(pdev, bar);
+			if (new_size > size) {
+				base = pci_resource_start(pdev, bar);
+				size = new_size;
+			}
+		}
+	}
+	if (size == 0) {
+		device_printf(pdev->dev.bsddev,
+		    "Graphical aperture PCI BAR not found\n");
+		return;
+	}
+found:
+	MPASS(base != 0);
+	MPASS(size != 0);
+
+	if (enable) {
+		device_printf(pdev->dev.bsddev, "Graphical aperture: "
+		    "PCI_BAR=%i base=0x%lx size=0x%lx\n", bar, base, size);
+		register_fictitious_range(ddev, base, size);
+	} else {
+		unregister_fictitious_range(ddev, base, size);
 	}
 }
 
