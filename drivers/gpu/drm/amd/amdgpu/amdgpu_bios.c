@@ -33,6 +33,13 @@
 #include <linux/pci.h>
 #include <linux/slab.h>
 #include <linux/acpi.h>
+
+#ifdef __FreeBSD__
+#include <sys/bus.h>
+#include <dev/pci/pcireg.h>
+#include <dev/pci/pcivar.h>
+#endif
+
 /*
  * BIOS.
  */
@@ -293,15 +300,30 @@ static bool amdgpu_atrm_get_bios(struct amdgpu_device *adev)
 	acpi_handle dhandle, atrm_handle;
 	acpi_status status;
 	bool found = false;
+#ifdef __FreeBSD__
+	int subclass;
+#endif
 
 	/* ATRM is for on-platform devices only */
 	if (dev_is_removable(&adev->pdev->dev))
 		return false;
 
 	while ((pdev = pci_get_base_class(PCI_BASE_CLASS_DISPLAY, pdev))) {
+#ifdef __FreeBSD__
+		/*
+		 * LinuxKPI stores only the PCI base class in pdev->class.
+		 * Use the native FreeBSD accessor to check the subclass.
+		 */
+		subclass = pci_get_subclass(pdev->dev.bsddev);
+		if (pdev->class != PCIC_DISPLAY ||
+		    (subclass != PCIS_DISPLAY_VGA &&
+		     subclass != PCIS_DISPLAY_OTHER))
+			continue;
+#else
 		if ((pdev->class != PCI_CLASS_DISPLAY_VGA << 8) &&
 		    (pdev->class != PCI_CLASS_DISPLAY_OTHER << 8))
 			continue;
+#endif
 
 		dhandle = ACPI_HANDLE(&pdev->dev);
 		if (!dhandle)
