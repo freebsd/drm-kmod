@@ -236,6 +236,7 @@ __register_framebuffer(struct linux_fb_info *fb_info)
 	fb_info->fbio.fb_width = fb_info->var.xres;
 	fb_info->fbio.fb_bpp = fb_info->var.bits_per_pixel;
 	fb_info->fbio.fb_depth = fb_info->var.bits_per_pixel;
+	/* tell vt_drmfb to initialize color map */
 	fb_info->fbio.fb_cmsize = 0;
 	fb_info->fbio.fb_stride = fb_info->fix.line_length;
 	fb_info->fbio.fb_pbase = fb_info->fix.smem_start;
@@ -245,13 +246,6 @@ __register_framebuffer(struct linux_fb_info *fb_info)
 	fb_info->fbio.fb_fbd_dev = device_add_child(fb_bsddev, "fbd",
 	    DEVICE_UNIT_ANY);
 
-	/* tell vt_drmfb to initialize color map */
-	fb_info->fbio.fb_cmsize = 0;
-	if (fb_info->fbio.fb_bpp == 0) {
-		device_printf(fb_info->fbio.fb_fbd_dev,
-		    "fb_bpp not set, setting to 8\n");
-		fb_info->fbio.fb_bpp = 32;
-	}
 	if ((err = vt_drmfb_attach(&fb_info->fbio)) != 0) {
 		switch (err) {
 		case EEXIST:
@@ -267,6 +261,11 @@ __register_framebuffer(struct linux_fb_info *fb_info)
 			    err);
 		}
 		return (-err);
+	}
+	if (fb_info->fbio.fb_bpp == 0) {
+		device_printf(fb_info->fbio.fb_fbd_dev,
+		    "fb_bpp not set, setting to 8\n");
+		fb_info->fbio.fb_bpp = 32;
 	}
 	fb_info_print(fb_info);
 	return 0;
