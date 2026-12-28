@@ -119,6 +119,14 @@ int i915_getparam_ioctl(struct drm_device *dev, void *data,
 		 * the ioctl will report EINVAL for the unknown param!
 		 */
 		value = i915_gem_mmap_gtt_version();
+#if defined(__FreeBSD__) && __FreeBSD_version == 1502000
+		/*
+		 * MTL rejects the legacy GEM_MMAP ioctl that Mesa uses
+		 * when the driver reports GTT mmap version 3.
+		 */
+		if (value == 3 && IS_METEORLAKE(i915))
+			value = 4;
+#endif
 		break;
 	case I915_PARAM_HAS_SCHEDULER:
 		value = i915->caps.scheduler;
