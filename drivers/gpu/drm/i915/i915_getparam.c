@@ -119,6 +119,16 @@ int i915_getparam_ioctl(struct drm_device *dev, void *data,
 		 * the ioctl will report EINVAL for the unknown param!
 		 */
 		value = i915_gem_mmap_gtt_version();
+#if defined(__FreeBSD__) && __FreeBSD_version >= 1501000 && \
+    __FreeBSD_version < 1600000
+		/*
+		 * Keep the 15.1 workaround only where Mesa can fall back
+		 * to GEM_MMAP. See i915_gem_mmap_ioctl().
+		 */
+		if (value == 3 &&
+		    (IS_DGFX(i915) || GRAPHICS_VER_FULL(i915) > IP_VER(12, 0)))
+			value = 4;
+#endif
 		break;
 	case I915_PARAM_HAS_SCHEDULER:
 		value = i915->caps.scheduler;
