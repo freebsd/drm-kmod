@@ -394,7 +394,7 @@ void __drm_dev_dbg(struct _ddebug *desc, const struct device *dev,
 {
 	va_list args;
 
-	if (!(__drm_debug & category))
+	if (!__drm_debug_enabled(category))
 		return;
 
 	if (dev) {
